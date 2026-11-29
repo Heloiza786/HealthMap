@@ -205,3 +205,183 @@ public class InMemoryDisponibilidadeMedicoRepository : IDisponibilidadeMedicoRep
 
     public void Delete(string id) => _items.RemoveAll(d => d.IdDisponibilidade == id);
 }
+
+public class InMemorySecretariaRepository : ISecretariaRepository
+{
+    private readonly List<Secretaria> _items = new();
+
+    public InMemorySecretariaRepository(params Secretaria[] items) => _items.AddRange(items);
+
+    public IEnumerable<Secretaria> GetAll() => _items.ToList();
+    public Secretaria? GetById(string idUsuario) => _items.FirstOrDefault(s => s.IdUsuario == idUsuario);
+
+    public Secretaria Add(Secretaria secretaria)
+    {
+        _items.Add(secretaria);
+        return secretaria;
+    }
+
+    public void Update(Secretaria secretaria)
+    {
+        var idx = _items.FindIndex(s => s.IdUsuario == secretaria.IdUsuario);
+        if (idx >= 0) _items[idx] = secretaria;
+    }
+
+    public void Delete(string idUsuario) => _items.RemoveAll(s => s.IdUsuario == idUsuario);
+}
+
+public class InMemoryHistoricoMedicoRepository : IHistoricoMedicoRepository
+{
+    private readonly List<HistoricoMedico> _items = new();
+
+    public InMemoryHistoricoMedicoRepository(params HistoricoMedico[] items) => _items.AddRange(items);
+
+    public IEnumerable<HistoricoMedico> GetByPaciente(string idPaciente) => _items.Where(h => h.IdPaciente == idPaciente).ToList();
+    public HistoricoMedico? GetById(string id) => _items.FirstOrDefault(h => h.IdHistorico == id);
+
+    public HistoricoMedico Add(HistoricoMedico historico)
+    {
+        _items.Add(historico);
+        return historico;
+    }
+
+    public void Update(HistoricoMedico historico)
+    {
+        var idx = _items.FindIndex(h => h.IdHistorico == historico.IdHistorico);
+        if (idx >= 0) _items[idx] = historico;
+    }
+
+    public void Delete(string id) => _items.RemoveAll(h => h.IdHistorico == id);
+}
+
+public class InMemoryAdministradorRepository : IAdministradorRepository
+{
+    private readonly List<Administrador> _items = new();
+
+    public InMemoryAdministradorRepository(params Administrador[] items) => _items.AddRange(items);
+
+    public Administrador? GetById(string idUsuario) => _items.FirstOrDefault(a => a.IdUsuario == idUsuario);
+
+    public Administrador Add(Administrador administrador)
+    {
+        _items.Add(administrador);
+        return administrador;
+    }
+
+    public void Delete(string idUsuario) => _items.RemoveAll(a => a.IdUsuario == idUsuario);
+}
+
+public class InMemorySessaoRepository : ISessaoRepository
+{
+    private readonly List<Sessao> _items = new();
+
+    public InMemorySessaoRepository(params Sessao[] items) => _items.AddRange(items);
+
+    public Sessao Add(Sessao sessao)
+    {
+        _items.Add(sessao);
+        return sessao;
+    }
+
+    public Sessao? GetById(string id) => _items.FirstOrDefault(s => s.IdSessao == id);
+    public Sessao? GetByTokenHash(string tokenHash) => _items.FirstOrDefault(s => s.TokenHash == tokenHash);
+    public IEnumerable<Sessao> GetAtivasByUsuario(string idUsuario) =>
+        _items.Where(s => s.IdUsuario == idUsuario && s.RevogadaEm == null).ToList();
+
+    public void Update(Sessao sessao)
+    {
+        var idx = _items.FindIndex(s => s.IdSessao == sessao.IdSessao);
+        if (idx >= 0) _items[idx] = sessao;
+    }
+
+    public void RevogarTodasDoUsuario(string idUsuario, DateTime quando)
+    {
+        foreach (var sessao in _items.Where(s => s.IdUsuario == idUsuario && s.RevogadaEm == null))
+            sessao.RevogadaEm = quando;
+    }
+
+    public void Delete(string id) => _items.RemoveAll(s => s.IdSessao == id);
+}
+
+public class InMemoryTokenContaRepository : ITokenContaRepository
+{
+    private readonly List<TokenConta> _items = new();
+
+    public InMemoryTokenContaRepository(params TokenConta[] items) => _items.AddRange(items);
+
+    public IEnumerable<TokenConta> GetAll() => _items.ToList();
+
+    public TokenConta Add(TokenConta token)
+    {
+        _items.Add(token);
+        return token;
+    }
+
+    public TokenConta? GetById(string id) => _items.FirstOrDefault(t => t.IdToken == id);
+    public TokenConta? GetByTokenHash(string tokenHash) => _items.FirstOrDefault(t => t.TokenHash == tokenHash);
+    public IEnumerable<TokenConta> GetPendentesByUsuario(string idUsuario, string tipo) =>
+        _items.Where(t => t.IdUsuario == idUsuario && t.Tipo == tipo && t.UsadoEm == null).ToList();
+
+    public void Update(TokenConta token)
+    {
+        var idx = _items.FindIndex(t => t.IdToken == token.IdToken);
+        if (idx >= 0) _items[idx] = token;
+    }
+
+    public void Delete(string id) => _items.RemoveAll(t => t.IdToken == id);
+}
+
+public class InMemoryRegistroAuditoriaRepository : IRegistroAuditoriaRepository
+{
+    private readonly List<RegistroAuditoria> _items = new();
+
+    public InMemoryRegistroAuditoriaRepository(params RegistroAuditoria[] items) => _items.AddRange(items);
+
+    public RegistroAuditoria Add(RegistroAuditoria registro)
+    {
+        _items.Add(registro);
+        return registro;
+    }
+
+    public IEnumerable<RegistroAuditoria> GetAll() => _items.ToList();
+    public IEnumerable<RegistroAuditoria> GetByUsuario(string idUsuario) => _items.Where(r => r.IdUsuario == idUsuario).ToList();
+    public RegistroAuditoria? GetById(string id) => _items.FirstOrDefault(r => r.IdAuditoria == id);
+
+    public int DeleteOlderThan(DateTime limite)
+    {
+        var removidos = _items.RemoveAll(r => r.DataHora < limite);
+        return removidos;
+    }
+}
+
+public class InMemoryMensagemEnviadaRepository : IMensagemEnviadaRepository
+{
+    private readonly List<MensagemEnviada> _items = new();
+
+    public InMemoryMensagemEnviadaRepository(params MensagemEnviada[] items) => _items.AddRange(items);
+
+    public MensagemEnviada Add(MensagemEnviada mensagem)
+    {
+        _items.Add(mensagem);
+        return mensagem;
+    }
+
+    public IEnumerable<MensagemEnviada> GetAll() => _items.ToList();
+
+    public void Update(MensagemEnviada mensagem)
+    {
+        var idx = _items.FindIndex(m => m.IdMensagem == mensagem.IdMensagem);
+        if (idx >= 0) _items[idx] = mensagem;
+    }
+}
+
+public class FakeEmailSender : IEmailSender
+{
+    public List<(string Destinatario, string Assunto, string Corpo)> Enviadas { get; } = new();
+
+    public Task<ResultadoEnvio> EnviarAsync(string destinatario, string assunto, string corpoTexto, string corpoHtml)
+    {
+        Enviadas.Add((destinatario, assunto, corpoTexto));
+        return Task.FromResult(new ResultadoEnvio(true));
+    }
+}

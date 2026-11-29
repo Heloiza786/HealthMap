@@ -42,17 +42,53 @@ function createEmailServiceMock() {
   };
 }
 
+/**
+ * Mock síncrono de XMLHttpRequest para simular o back-end .NET nos testes
+ * dos fluxos integrados (Aula 15). Cada rota recebe o corpo JSON já parseado.
+ */
+function createApiXhrMock(routes) {
+  return class MockXhr {
+    constructor() {
+      this.status = 0;
+      this.responseText = '';
+      this.requestHeaders = {};
+    }
+
+    open(method, url) {
+      this.method = method;
+      this.url = url;
+    }
+
+    setRequestHeader(key, value) {
+      this.requestHeaders[key] = value;
+    }
+
+    send(body) {
+      const parsed = body ? JSON.parse(body) : null;
+      const handler = routes[`${this.method} ${this.url}`] || routes[this.url];
+      const response = handler
+        ? handler(parsed, this.requestHeaders)
+        : { status: 404, body: { error: 'Rota não encontrada' } };
+      this.status = response.status || 200;
+      this.responseText = JSON.stringify(response.body ?? null);
+    }
+  };
+}
+
 /** Carrega uma nova instância do MedCloud com armazenamento limpo. */
-function loadMedCloud() {
+function loadMedCloud({ apiRoutes } = {}) {
   globalThis.localStorage = createLocalStorageMock();
   globalThis.window = createWindowMock();
   globalThis.MedCloudEmail = createEmailServiceMock();
+  globalThis.XMLHttpRequest = apiRoutes ? createApiXhrMock(apiRoutes) : undefined;
 
   // Envolve o IIFE para que "const MedCloud" não colida entre chamadas.
   const wrapped = `(function () {\n${dataJsSource}\nglobalThis.__MedCloud = MedCloud;\n})();`;
   vm.runInThisContext(wrapped, { filename: 'data.js' });
 
-  return globalThis.__MedCloud;
+  const instance = globalThis.__MedCloud;
+  delete globalThis.__MedCloud;
+  return instance;
 }
 
 function hoje() {
@@ -345,14 +381,14 @@ test('redefinirSenha com token válido altera a senha e invalida o token', () =>
   assert.equal(reuso.success, false);
 });
 
-test('redefinirSenha com senha menor que 3 caracteres retorna erro', () => {
+test('redefinirSenha com senha menor que 8 caracteres retorna erro', () => {
   const MedCloud = loadMedCloud();
   const solicitacao = MedCloud.solicitarResetSenha('paciente@gmail.com');
 
-  const result = MedCloud.redefinirSenha(solicitacao._devToken, '12');
+  const result = MedCloud.redefinirSenha(solicitacao._devToken, '12', '12');
 
   assert.equal(result.success, false);
-  assert.match(result.error, /pelo menos 3/);
+  assert.match(result.error, /pelo menos 8/);
 });
 
 // ════════════════════════════════════════════════════════════════════
@@ -386,4 +422,157 @@ test('resetData restaura os dados padrão', () => {
   MedCloud.resetData();
 
   assert.equal(MedCloud.getConsultas().length, 10);
+});
+
+// ════════════════════════════════════════════════════════════════════
+// Cadastro e confirmação de e-mail (Aula 13) — modo demonstração offline
+// ════════════════════════════════════════════════════════════════════
+
+test('registrarPaciente offline cria conta com e-mail não confirmado', () => {
+  const MedCloud = loadMedCloud();
+
+  const result = MedCloud.registrarPaciente({
+    nome: 'Novo Paciente',
+    email: 'novo.paciente@email.com',
+    cpf: '111.111.111-11',
+    telefone: '(11) 90000-0000',
+    senha: 'senha123',
+    confirmarSenha: 'senha123',
+    consentimentoLgpd: true,
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(result.user.emailConfirmado, false);
+});
+
+test('login offline bloqueia conta com e-mail não confirmado', () => {
+  const MedCloud = loadMedCloud();
+  MedCloud.registrarPaciente({
+    nome: 'Novo Paciente',
+    email: 'novo.paciente@email.com',
+    cpf: '111.111.111-11',
+    telefone: '',
+    senha: 'senha123',
+    confirmarSenha: 'senha123',
+    consentimentoLgpd: true,
+  });
+
+  const login = MedCloud.login('novo.paciente@email.com', 'senha123');
+
+  assert.equal(login.success, false);
+  assert.equal(login.code, 'EMAIL_NAO_CONFIRMADO');
+  assert.match(login.error, /Confirme seu e-mail/);
+});
+
+test('confirmarEmail offline com token válido libera o login', () => {
+  const MedCloud = loadMedCloud();
+  MedCloud.registrarPaciente({
+    nome: 'Novo Paciente',
+    email: 'novo.paciente@email.com',
+    cpf: '111.111.111-11',
+    telefone: '',
+    senha: 'senha123',
+    confirmarSenha: 'senha123',
+    consentimentoLgpd: true,
+  });
+  const reenvio = MedCloud.reenviarConfirmacao('novo.paciente@email.com');
+  assert.equal(reenvio.success, true);
+
+  const confirmacao = MedCloud.confirmarEmail(reenvio._devToken);
+
+  assert.equal(confirmacao.success, true);
+  const login = MedCloud.login('novo.paciente@email.com', 'senha123');
+  assert.equal(login.success, true);
+});
+
+test('confirmarEmail offline rejeita token reutilizado e inválido', () => {
+  const MedCloud = loadMedCloud();
+  MedCloud.registrarPaciente({
+    nome: 'Novo Paciente',
+    email: 'novo.paciente@email.com',
+    cpf: '111.111.111-11',
+    telefone: '',
+    senha: 'senha123',
+    confirmarSenha: 'senha123',
+    consentimentoLgpd: true,
+  });
+  const token = MedCloud.reenviarConfirmacao('novo.paciente@email.com')._devToken;
+  MedCloud.confirmarEmail(token);
+
+  const reuso = MedCloud.confirmarEmail(token);
+  const invalido = MedCloud.confirmarEmail('token-invalido');
+
+  assert.equal(reuso.success, false);
+  assert.match(reuso.error, /inválido ou já utilizado/);
+  assert.equal(invalido.success, false);
+  assert.match(invalido.error, /inválido ou já utilizado/);
+});
+
+// ════════════════════════════════════════════════════════════════════
+// Integração com o back-end .NET (Aula 15) — modo API
+// ════════════════════════════════════════════════════════════════════
+
+test('login via API usa perfil devolvido pelo backend e bloqueia e-mail não confirmado', () => {
+  const routes = {
+    'POST http://localhost:5177/api/auth/login': (body) => {
+      if (body.email === 'nao.confirmado@x.com') {
+        return { status: 403, body: { code: 'EMAIL_NAO_CONFIRMADO', error: 'Confirme seu e-mail antes de entrar.' } };
+      }
+      return {
+        status: 200,
+        body: {
+          token: 'token-api',
+          idUsuario: 'usr-1',
+          nome: 'Maria Oliveira',
+          email: body.email,
+          perfil: 'paciente',
+          emailConfirmado: true,
+        },
+      };
+    },
+    'GET http://localhost:5177/api/usuarios/': () => ({ status: 200, body: [] }),
+    'GET http://localhost:5177/api/pacientes/': () => ({ status: 200, body: [] }),
+    'GET http://localhost:5177/api/medicos/': () => ({ status: 200, body: [] }),
+    'GET http://localhost:5177/api/consultas/': () => ({ status: 200, body: [] }),
+    'GET http://localhost:5177/api/especialidades/': () => ({ status: 200, body: [] }),
+  };
+  const MedCloud = loadMedCloud({ apiRoutes: routes });
+
+  const bloqueado = MedCloud.login('nao.confirmado@x.com', 'senha123');
+  assert.equal(bloqueado.success, false);
+  assert.equal(bloqueado.code, 'EMAIL_NAO_CONFIRMADO');
+
+  const login = MedCloud.login('paciente@gmail.com', '123');
+  assert.equal(login.success, true);
+  assert.equal(login.user.tipo, 'paciente');
+  assert.equal(globalThis.localStorage.getItem('healthmap_token'), 'token-api');
+});
+
+test('registrarPaciente via API retorna mensagem e token de confirmação do backend', () => {
+  let confirmacaoEnviada = false;
+  const routes = {
+    'POST http://localhost:5177/api/auth/register-paciente': (body) => {
+      assert.equal(body.confirmarSenha, body.senha);
+      confirmacaoEnviada = true;
+      return {
+        status: 201,
+        body: {
+          usuarioId: 'usr-novo',
+          emailConfirmado: false,
+          message: 'Cadastro realizado! Enviamos um link de confirmação para o seu e-mail.',
+          _devToken: 'token-confirmacao',
+        },
+      };
+    },
+  };
+  const MedCloud = loadMedCloud({ apiRoutes: routes });
+
+  const result = MedCloud.registrarPaciente({
+    nome: 'Novo', email: 'novo@x.com', cpf: '111.111.111-11', telefone: '',
+    senha: 'senha123', confirmarSenha: 'senha123', consentimentoLgpd: true,
+  });
+
+  assert.equal(result.success, true);
+  assert.equal(confirmacaoEnviada, true);
+  assert.equal(result.user._devToken, 'token-confirmacao');
 });

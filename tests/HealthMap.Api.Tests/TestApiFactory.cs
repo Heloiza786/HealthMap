@@ -18,6 +18,9 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>
         Directory.CreateDirectory(_tempDir);
         _dbPath = Path.Combine(_tempDir, "healthmap-test.db");
         Environment.SetEnvironmentVariable("ConnectionStrings__HealthMap", $"Data Source={_dbPath}");
+        // Exige o modo dev de e-mail nos testes para que os fluxos de
+        // confirmação/redefinição possam ser validados com `_devToken`.
+        Environment.SetEnvironmentVariable("Email__DevMode", "true");
     }
 
     protected override void Dispose(bool disposing)
@@ -25,6 +28,7 @@ public sealed class TestApiFactory : WebApplicationFactory<Program>
         base.Dispose(disposing);
 
         Environment.SetEnvironmentVariable("ConnectionStrings__HealthMap", null);
+        Environment.SetEnvironmentVariable("Email__DevMode", null);
         try
         {
             if (Directory.Exists(_tempDir))

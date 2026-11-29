@@ -1,11 +1,12 @@
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
 namespace HealthMap.Api.Tests;
 
 /// <summary>
-/// Base para os testes de integração: cria uma API isolada com banco JSON
-/// temporário para cada teste.
+/// Base para os testes de integração: cria uma API isolada com banco SQLite
+/// temporário para cada teste e oferece helpers de autenticação.
 /// </summary>
 public abstract class ApiTestBase : IDisposable
 {
@@ -33,11 +34,48 @@ public abstract class ApiTestBase : IDisposable
         return hoje.AddDays(dias).AddHours(hora);
     }
 
-    protected async Task<HttpResponseMessage> PostJsonAsync(string url, object body) =>
-        await Client.PostAsJsonAsync(url, body);
+    /// <summary>Faz login e devolve o token Bearer da sessão.</summary>
+    protected async Task<string> LoginAsync(string email, string senha)
+    {
+        var response = await Client.PostAsJsonAsync("/api/auth/login", new { email, senha });
+        response.EnsureSuccessStatusCode();
+        var json = await ReadJsonAsync(response);
+        return json.GetProperty("token").GetString()!;
+    }
 
-    protected async Task<HttpResponseMessage> PutJsonAsync(string url, object body) =>
-        await Client.PutAsJsonAsync(url, body);
+    protected async Task<HttpResponseMessage> PostJsonAsync(string url, object body, string? token = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url)
+        {
+            Content = JsonContent.Create(body),
+        };
+        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await Client.SendAsync(request);
+    }
+
+    protected async Task<HttpResponseMessage> PutJsonAsync(string url, object body, string? token = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, url)
+        {
+            Content = JsonContent.Create(body),
+        };
+        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await Client.SendAsync(request);
+    }
+
+    protected async Task<HttpResponseMessage> GetAsync(string url, string? token = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await Client.SendAsync(request);
+    }
+
+    protected async Task<HttpResponseMessage> PostAsync(string url, string? token = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        if (token is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return await Client.SendAsync(request);
+    }
 
     protected static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response)
     {
@@ -50,5 +88,11 @@ public abstract class ApiTestBase : IDisposable
     {
         var json = await ReadJsonAsync(response);
         return json.TryGetProperty("error", out var error) ? error.GetString() ?? string.Empty : string.Empty;
+    }
+
+    protected static async Task<string> ReadMessageAsync(HttpResponseMessage response)
+    {
+        var json = await ReadJsonAsync(response);
+        return json.TryGetProperty("message", out var message) ? message.GetString() ?? string.Empty : string.Empty;
     }
 }

@@ -14,4 +14,19 @@ public class Usuario
     public string Cpf { get; set; } = string.Empty;
     public string Telefone { get; set; } = string.Empty;
     public DateTime? DataNascimento { get; set; }
+
+    /// <summary>Indica que o usuário comprovou controle do e-mail informado (Aula 13).</summary>
+    public bool EmailConfirmado { get; set; }
+
+    /// <summary>Consentimento para tratamento de dados pessoais nos termos do aviso de privacidade (Aula 12 — LGPD).</summary>
+    public bool ConsentimentoLgpd { get; set; }
+
+    /// <summary>Momento em que o consentimento LGPD foi registrado.</summary>
+    public DateTime? ConsentimentoLgpdEm { get; set; }
+
+    /// <summary>Conta ativa (desativada/anonimizada pela LGPD fica <c>false</c>).</summary>
+    public bool Ativo { get; set; } = true;
+
+    /// <summary>Data de criação do cadastro.</summary>
+    public DateTime CriadoEm { get; set; } = DateTime.UtcNow;
 }

@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HealthMap — Confirmar E-mail</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../../styles/design-system.css">
+    <link rel="stylesheet" href="../../styles/reset.css">
+    <link rel="stylesheet" href="../../styles/components.css">
+    <link rel="stylesheet" href="../../styles/animations.css">
+    <script src="../../js/data.js"></script>
+    <script src="../../js/app.js"></script>
+    <script src="../../js/email-service.js"></script>
+    <style>
+        .confirm-page {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: linear-gradient(135deg, var(--color-primary-lightest) 0%, var(--color-bg) 50%, #E0F2FE 100%);
+            padding: var(--spacing-md);
+        }
+
+        .confirm-container {
+            width: 100%;
+            max-width: 460px;
+            background: var(--color-surface);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-xl);
+            padding: var(--spacing-2xl);
+            text-align: center;
+            animation: fadeInUp var(--transition-slow) ease forwards;
+        }
+
+        .confirm-icon {
+            font-size: 3rem;
+            margin-bottom: var(--spacing-md);
+        }
+
+        .confirm-title {
+            font-size: var(--font-size-2xl);
+            font-weight: var(--font-weight-bold);
+            color: var(--color-text);
+            margin-bottom: var(--spacing-sm);
+        }
+
+        .confirm-text {
+            font-size: var(--font-size-sm);
+            color: var(--color-text-secondary);
+            line-height: var(--line-height-relaxed);
+            margin-bottom: var(--spacing-lg);
+        }
+
+        .error-message {
+            background: var(--color-error-bg);
+            color: var(--color-error);
+            padding: var(--spacing-md);
+            border-radius: var(--radius-md);
+            text-align: center;
+            margin-bottom: var(--spacing-lg);
+            font-size: var(--font-size-sm);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="confirm-page">
+        <div class="confirm-container">
+            <div class="confirm-icon" id="confirmIcon">⏳</div>
+            <h1 class="confirm-title" id="confirmTitle">Confirmando seu e-mail...</h1>
+            <p class="confirm-text" id="confirmText">Aguarde enquanto validamos o seu link de confirmação.</p>
+            <div id="errorMessage" class="error-message" style="display:none;"></div>
+            <a href="../LoginInicial/LoginInicial.html" class="btn btn-primary btn-full" id="loginBtn" style="display:none;">
+                Ir para o Login
+            </a>
+            <a href="../LoginInicial/LoginInicial.html" class="login-link">← Voltar para o Login</a>
+        </div>
+    </div>
+
+    <div class="toast-container" id="toastContainer"></div>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function () {
+            const params = new URLSearchParams(window.location.search);
+            const token = params.get('token');
+
+            const icon = document.getElementById('confirmIcon');
+            const title = document.getElementById('confirmTitle');
+            const text = document.getElementById('confirmText');
+            const errorBox = document.getElementById('errorMessage');
+            const loginBtn = document.getElementById('loginBtn');
+
+            if (!token) {
+                icon.textContent = '❌';
+                title.textContent = 'Link inválido';
+                text.textContent = 'Não encontramos um token de confirmação no link acessado.';
+                errorBox.textContent = 'Link de confirmação inválido ou já utilizado.';
+                errorBox.style.display = 'block';
+                return;
+            }
+
+            const resultado = MedCloud.confirmarEmail(token);
+
+            if (resultado.success) {
+                icon.textContent = '✅';
+                title.textContent = 'E-mail confirmado!';
+                text.textContent = resultado.message || 'Sua conta foi verificada. Você já pode fazer login.';
+                loginBtn.style.display = 'inline-flex';
+                showToast('E-mail confirmado com sucesso!');
+            } else {
+                icon.textContent = '❌';
+                title.textContent = 'Não foi possível confirmar';
+                text.textContent = 'O link de confirmação não pôde ser validado.';
+                errorBox.textContent = resultado.error || 'Link de confirmação inválido ou expirado.';
+                errorBox.style.display = 'block';
+                loginBtn.style.display = 'inline-flex';
+            }
+        });
+    </script>
+</body>
+
+</html>

@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>HealthMap — Aviso de Privacidade (LGPD)</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="../../styles/design-system.css">
+    <link rel="stylesheet" href="../../styles/reset.css">
+    <link rel="stylesheet" href="../../styles/components.css">
+    <link rel="stylesheet" href="../../styles/animations.css">
+    <style>
+        .privacy-page {
+            min-height: 100vh;
+            background: var(--color-bg);
+            padding: var(--spacing-xl) var(--spacing-md);
+        }
+
+        .privacy-container {
+            max-width: 820px;
+            margin: 0 auto;
+            background: var(--color-surface);
+            border-radius: var(--radius-xl);
+            box-shadow: var(--shadow-lg);
+            padding: var(--spacing-2xl);
+        }
+
+        .privacy-header {
+            text-align: center;
+            margin-bottom: var(--spacing-xl);
+        }
+
+        .privacy-title {
+            font-size: var(--font-size-2xl);
+            font-weight: var(--font-weight-bold);
+            color: var(--color-text);
+            margin-bottom: var(--spacing-xs);
+        }
+
+        .privacy-subtitle {
+            color: var(--color-text-secondary);
+            font-size: var(--font-size-sm);
+        }
+
+        .privacy-section {
+            margin-bottom: var(--spacing-xl);
+        }
+
+        .privacy-section h2 {
+            font-size: var(--font-size-lg);
+            font-weight: var(--font-weight-semibold);
+            color: var(--color-text);
+            margin-bottom: var(--spacing-sm);
+        }
+
+        .privacy-section p,
+        .privacy-section li {
+            color: var(--color-text-secondary);
+            font-size: var(--font-size-sm);
+            line-height: var(--line-height-relaxed);
+            margin-bottom: var(--spacing-sm);
+        }
+
+        .privacy-section ul {
+            list-style: disc;
+            padding-left: var(--spacing-lg);
+        }
+
+        .privacy-highlight {
+            background: var(--color-primary-lightest);
+            border-left: 4px solid var(--color-primary);
+            border-radius: var(--radius-md);
+            padding: var(--spacing-md);
+            margin-bottom: var(--spacing-md);
+            font-size: var(--font-size-sm);
+        }
+    </style>
+</head>
+
+<body>
+    <div class="privacy-page">
+        <div class="privacy-container">
+            <div class="privacy-header">
+                <div style="font-size: 2.5rem; margin-bottom: var(--spacing-sm);">🔒</div>
+                <h1 class="privacy-title">Aviso de Privacidade</h1>
+                <p class="privacy-subtitle">HealthMap (MedCloud) — conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/2018 — LGPD)</p>
+            </div>
+
+            <div class="privacy-highlight">
+                O HealthMap trata dados pessoais e <strong>dados pessoais sensíveis (dados de saúde)</strong> exclusivamente
+                para permitir o agendamento e a gestão de consultas médicas, com acesso restrito ao médico responsável
+                pelo atendimento. Consulte também os documentos em <code>docs/lgpd</code> no repositório do projeto.
+            </div>
+
+            <div class="privacy-section">
+                <h2>1. Quais dados tratamos e para quê</h2>
+                <ul>
+                    <li><strong>Identificação e contato:</strong> nome, e-mail, CPF, telefone e data de nascimento — usados para criar a conta, autenticar o usuário e enviar notificações sobre consultas.</li>
+                    <li><strong>Dados profissionais (médicos):</strong> CRM e especialidade — usados para identificação profissional no atendimento.</li>
+                    <li><strong>Dados de saúde (sensíveis):</strong> consultas agendadas, status do atendimento, queixa principal, histórico médico e feedbacks — usados exclusivamente para a prestação do serviço de saúde.</li>
+                    <li><strong>Dados de acesso:</strong> registros de auditoria de tentativas de acesso (permitidas e negadas) — usados para segurança da informação e prevenção de acessos indevidos.</li>
+                </ul>
+            </div>
+
+            <div class="privacy-section">
+                <h2>2. Bases legais e finalidades</h2>
+                <ul>
+                    <li><strong>Execução de contrato / procedimentos preliminares</strong> (art. 7º, V): cadastro e agendamento de consultas.</li>
+                    <li><strong>Proteção da saúde</strong> (art. 11, II, "g"): tratamento de dados sensíveis de saúde para o atendimento médico.</li>
+                    <li><strong>Consentimento</strong> (art. 7º, I): envio de notificações por e-mail e comunicações sobre o serviço, registrado no cadastro.</li>
+                    <li><strong>Cumprimento de obrigação legal e exercício regular de direitos</strong> (art. 7º, II e VI): manutenção de registros de auditoria e de atendimento.</li>
+                </ul>
+            </div>
+
+            <div class="privacy-section">
+                <h2>3. Com quem os dados são compartilhados</h2>
+                <p>
+                    Os dados de saúde são visíveis apenas para o <strong>médico responsável pelo atendimento</strong>,
+                    para o próprio paciente e, quando necessário ao suporte administrativo, para a secretaria e o
+                    administrador do sistema. O backend bloqueia e registra tentativas de acesso de médicos a prontuários
+                    de pacientes sem vínculo de atendimento.
+                </p>
+            </div>
+
+            <div class="privacy-section">
+                <h2>4. Retenção e descarte</h2>
+                <p>
+                    Dados de cadastro permanecem enquanto a conta estiver ativa. Registros de auditoria são descartados
+                    automaticamente após <strong>180 dias</strong>. Ao solicitar a exclusão, os dados pessoais são
+                    anonimizados e a conta é desativada, respeitando prazos legais de guarda de prontuários.
+                </p>
+            </div>
+
+            <div class="privacy-section">
+                <h2>5. Seus direitos como titular</h2>
+                <ul>
+                    <li>Confirmar a existência de tratamento e acessar seus dados (exportação em <code>/api/lgpd/exportar</code>);</li>
+                    <li>Corrigir dados incompletos, inexatos ou desatualizados;</li>
+                    <li>Anonimizar, bloquear ou eliminar dados desnecessários ou tratados em desconformidade;</li>
+                    <li>Revogar o consentimento a qualquer momento.</li>
+                </ul>
+                <p>Para exercer seus direitos, entre em contato com o encarregado de dados do projeto pelo e-mail institucional.</p>
+            </div>
+
+            <div class="privacy-section">
+                <h2>6. Segurança</h2>
+                <ul>
+                    <li>Senhas armazenadas apenas como hash (PBKDF2/SHA-256 com salt);</li>
+                    <li>Tokens de sessão, confirmação de e-mail e redefinição de senha aleatórios, temporários, de uso único e armazenados apenas como hash;</li>
+                    <li>Autorização de acesso a consultas e prontuários aplicada no backend;</li>
+                    <li>Registro de tentativas de acesso para auditoria e investigação.</li>
+                </ul>
+            </div>
+
+            <div style="text-align: center; margin-top: var(--spacing-xl);">
+                <a href="../LoginInicial/LoginInicial.html" class="btn btn-primary">← Voltar para o Login</a>
+            </div>
+        </div>
+    </div>
+</body>
+
+</html>
