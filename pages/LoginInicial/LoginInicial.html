@@ -86,6 +86,10 @@
                     <a href="../SelectLogin/SelectLogin.html" class="register-link">Cadastre-se</a>
                 </div>
 
+                <div class="form-footer" style="margin-top: var(--spacing-sm);">
+                    <a href="../Privacidade/Privacidade.html" class="forgot-link">🔒 Aviso de privacidade (LGPD)</a>
+                </div>
+
                 <div class="form-divider">
                     <span>ou</span>
                 </div>
@@ -167,6 +171,12 @@
                 } else {
                     window.location.href = '../DashboardPac/DashboardPac.html';
                 }
+            } else if (result.code === 'EMAIL_NAO_CONFIRMADO') {
+                emailError.textContent = result.error;
+                emailInput.classList.add('error');
+                // Oferece o reenvio do link de confirmação.
+                MedCloud.reenviarConfirmacao(email);
+                showToast('Reenviamos o link de confirmação para o seu e-mail.');
             } else {
                 senhaError.textContent = result.error;
                 senhaInput.classList.add('error');

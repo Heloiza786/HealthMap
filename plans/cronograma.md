@@ -18,12 +18,24 @@
 
 | Etapa | Situação no projeto | Observações |
 |-------|--------------------:|-------------|
-| Banco SQL (aula 10) | ❌ Não iniciado | Persistência ainda é JSON (`JsonDatabase.cs`). É o maior gap e o próximo passo. |
-| Controle de acesso por médico (aula 11) | ❌ Não iniciado | Token de login gerado mas **não validado** nos endpoints; CORS aberto; sem RBAC. |
-| LGPD e privacidade (aula 12) | ❌ Não iniciado | Sem consentimento, retenção, logs de acesso ou criptografia em repouso. |
-| Confirmação de e-mail (aula 13) | ⚠️ Parcial | Não há confirmação de e-mail no backend. Reset de senha existe só no frontend. |
-| Redefinição de senha (aula 14) | ⚠️ Parcial | `solicitarResetSenha`/`redefinirSenha` existem no `data.js` (client-side); hash PBKDF2 no backend. Falta token de uso único no servidor. |
-| Testes e validação (aula 15) | ⚠️ Parcial | Projetos de teste existem (`Api.Tests`, `Domain.Tests`, `Frontend.Tests`); falta cobertura de segurança/controle de acesso. |
+| Banco SQL (aula 10) | ✅ Entregue | SQLite via EF Core (`AppDbContext` + `Ef*Repository` + `DatabaseSeeder`), chaves, índices únicos e FKs. |
+| Controle de acesso por médico (aula 11) | ✅ Entregue | Sessões com token validado no backend (`AuthenticationMiddleware`/`SessaoService`), RBAC por perfil (`ControleAcessoService`), bloqueio de prontuários sem vínculo (403) e auditoria (`RegistrosAuditoria` + `GET /api/auditoria`). |
+| LGPD e privacidade (aula 12) | ✅ Entregue | Consentimento registrado no cadastro, aviso de privacidade (`pages/Privacidade`), exportação/anonimização (`/api/lgpd/*`), retenção de auditoria configurável e documentação em [`docs/lgpd`](../docs/lgpd/). |
+| Confirmação de e-mail (aula 13) | ✅ Entregue | Cadastro com confirmação de senha e consentimento; e-mail único/validado; token de 24 h de uso único validado no servidor (`ContaService` + `TokensConta`); login bloqueado com `EMAIL_NAO_CONFIRMADO`; reenvio com intervalo mínimo. Frontend: páginas de cadastro integradas + `pages/ConfirmarEmail`. |
+| Redefinição de senha (aula 14) | ✅ Entregue | `esqueci-senha` anti-enumeração, token aleatório de 1 h de uso único, `validar-token-reset`, `redefinir-senha` com hash PBKDF2, invalidação do token após uso e revogação de todas as sessões. Frontend: `EsqueciSenha`/`RedefinirSenha` integrados à API com fallback local. |
+| Testes e validação (aula 15) | ✅ Entregue | `SegurancaApiTests` (isolamento entre médicos, acesso direto não autorizado, auditoria), `ContaApiTests`, `ResetSenhaApiTests`, `ContaServiceTests`, `ControleAcessoServiceTests` e testes do frontend (offline + mock da API). 197 testes (62 Domain + 95 API + 40 frontend) passando. |
+
+## Como validar as entregas
+
+```bash
+# Backend (banco SQL + API segura)
+dotnet run --project src/HealthMap.Api
+# Swagger em http://localhost:5177/swagger (ambiente de desenvolvimento)
+
+# Testes
+dotnet test HealthMap.sln
+cd tests/HealthMap.Frontend.Tests && npm test
+```
 
 ## Correções aplicadas às datas originais
 

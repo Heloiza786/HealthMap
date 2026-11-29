@@ -15,6 +15,8 @@ public class AuthApiTests : ApiTestBase
         Assert.False(string.IsNullOrWhiteSpace(json.GetProperty("token").GetString()));
         Assert.Equal("medico@gmail.com", json.GetProperty("email").GetString());
         Assert.Equal("usr-2", json.GetProperty("idUsuario").GetString());
+        Assert.Equal("medico", json.GetProperty("perfil").GetString());
+        Assert.True(json.GetProperty("emailConfirmado").GetBoolean());
     }
 
     [Fact]

@@ -6,10 +6,13 @@ namespace HealthMap.Api.Tests;
 
 public class UsuarioApiTests : ApiTestBase
 {
+    private async Task<string> AdminToken() => await LoginAsync(TestData.EmailAdmin, TestData.SenhaAdmin);
+
     [Fact]
     public async Task Get_Usuarios_NaoExpoeSenhaHash()
     {
-        var response = await Client.GetAsync("/api/usuarios");
+        var token = await AdminToken();
+        var response = await GetAsync("/api/usuarios", token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await ReadJsonAsync(response);
@@ -25,9 +28,18 @@ public class UsuarioApiTests : ApiTestBase
     }
 
     [Fact]
+    public async Task Get_Usuarios_SemAutenticacao_Retorna401()
+    {
+        var response = await Client.GetAsync("/api/usuarios");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Get_UsuarioPorId_NaoExpoeSenhaHash()
     {
-        var response = await Client.GetAsync("/api/usuarios/usr-1");
+        var token = await AdminToken();
+        var response = await GetAsync("/api/usuarios/usr-1", token);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var json = await ReadJsonAsync(response);
@@ -38,16 +50,28 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Get_UsuarioInexistente_Retorna404()
     {
-        var response = await Client.GetAsync("/api/usuarios/nao-existe");
+        var token = await AdminToken();
+        var response = await GetAsync("/api/usuarios/nao-existe", token);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         Assert.Contains("Usuário não encontrado", await ReadErrorAsync(response));
     }
 
     [Fact]
+    public async Task Get_Usuario_DeTerceiro_SemSerAdmin_Retorna403()
+    {
+        var token = await LoginAsync(TestData.EmailPaciente, TestData.Senha);
+        var response = await GetAsync("/api/usuarios/usr-2", token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Contains("Acesso negado", await ReadErrorAsync(response));
+    }
+
+    [Fact]
     public async Task Post_Especialidade_NomeVazio_Retorna400()
     {
-        var response = await PostJsonAsync("/api/especialidades", new { nome = "" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/especialidades", new { nome = "" }, token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("nome", await ReadErrorAsync(response), StringComparison.OrdinalIgnoreCase);
@@ -56,7 +80,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Especialidade_Valida_Retorna201()
     {
-        var response = await PostJsonAsync("/api/especialidades", new { nome = "Pediatria" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/especialidades", new { nome = "Pediatria" }, token);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await ReadJsonAsync(response);
@@ -66,16 +91,27 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Especialidade_Duplicada_Retorna409()
     {
-        var response = await PostJsonAsync("/api/especialidades", new { nome = "Ortopedia" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/especialidades", new { nome = "Ortopedia" }, token);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("Já existe", await ReadErrorAsync(response));
     }
 
     [Fact]
+    public async Task Post_Especialidade_SemSerAdmin_Retorna403()
+    {
+        var token = await LoginAsync(TestData.EmailMedico, TestData.Senha);
+        var response = await PostJsonAsync("/api/especialidades", new { nome = "Nova" }, token);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
     public async Task Post_Medico_SemCrm_Retorna400()
     {
-        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-2", idEspecialidade = "esp-1", crm = "" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-2", idEspecialidade = "esp-1", crm = "" }, token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("CRM", await ReadErrorAsync(response));
@@ -84,7 +120,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Medico_UsuarioInexistente_Retorna400()
     {
-        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "nao-existe", idEspecialidade = "esp-1", crm = "999999-SP" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "nao-existe", idEspecialidade = "esp-1", crm = "999999-SP" }, token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Usuário", await ReadErrorAsync(response));
@@ -93,7 +130,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Medico_EspecialidadeInexistente_Retorna400()
     {
-        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "nao-existe", crm = "999999-SP" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "nao-existe", crm = "999999-SP" }, token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Especialidade", await ReadErrorAsync(response));
@@ -102,7 +140,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Medico_Valido_Retorna201()
     {
-        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "esp-2", crm = "999999-SP" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "esp-2", crm = "999999-SP" }, token);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await ReadJsonAsync(response);
@@ -112,7 +151,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Medico_CrmDuplicado_Retorna409()
     {
-        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "esp-2", crm = TestData.CrmMedico });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "esp-2", crm = TestData.CrmMedico }, token);
 
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Contains("CRM", await ReadErrorAsync(response));
@@ -121,7 +161,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Put_Medico_Inexistente_Retorna404()
     {
-        var response = await PutJsonAsync("/api/medicos/nao-existe", new { crm = "111111-SP" });
+        var token = await AdminToken();
+        var response = await PutJsonAsync("/api/medicos/nao-existe", new { crm = "111111-SP" }, token);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -129,7 +170,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Put_Medico_Valido_Retorna204()
     {
-        var response = await PutJsonAsync("/api/medicos/usr-2", new { idEspecialidade = "esp-1", crm = "111111-SP" });
+        var token = await LoginAsync(TestData.EmailMedico, TestData.Senha);
+        var response = await PutJsonAsync("/api/medicos/usr-2", new { idEspecialidade = "esp-1", crm = "111111-SP" }, token);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -137,7 +179,10 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Delete_Medico_Inexistente_Retorna404()
     {
-        var response = await Client.DeleteAsync("/api/medicos/nao-existe");
+        var token = await AdminToken();
+        var request = new HttpRequestMessage(HttpMethod.Delete, "/api/medicos/nao-existe");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        var response = await Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -145,7 +190,14 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Delete_Medico_Existente_Retorna204()
     {
-        var response = await Client.DeleteAsync("/api/medicos/usr-2");
+        var token = await AdminToken();
+        // Cria um médico sem vínculos para poder excluí-lo (médicos com consultas
+        // são protegidos pela restrição de integridade referencial do banco).
+        await PostJsonAsync("/api/medicos", new { idUsuario = "usr-3", idEspecialidade = "esp-2", crm = "888888-SP" }, token);
+
+        var request = new HttpRequestMessage(HttpMethod.Delete, "/api/medicos/usr-3");
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        var response = await Client.SendAsync(request);
 
         Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
@@ -153,7 +205,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Paciente_SemIdUsuario_Retorna400()
     {
-        var response = await PostJsonAsync("/api/pacientes", new { idUsuario = "", planoSaude = "X", endereco = "Y" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/pacientes", new { idUsuario = "", planoSaude = "X", endereco = "Y" }, token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("IdUsuario", await ReadErrorAsync(response));
@@ -162,7 +215,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Paciente_UsuarioInexistente_Retorna400()
     {
-        var response = await PostJsonAsync("/api/pacientes", new { idUsuario = "nao-existe", planoSaude = "X", endereco = "Y" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/pacientes", new { idUsuario = "nao-existe", planoSaude = "X", endereco = "Y" }, token);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Contains("Usuário", await ReadErrorAsync(response));
@@ -171,7 +225,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Post_Paciente_Valido_Retorna201()
     {
-        var response = await PostJsonAsync("/api/pacientes", new { idUsuario = "usr-3", planoSaude = "Amil", endereco = "Rua B, 10" });
+        var token = await AdminToken();
+        var response = await PostJsonAsync("/api/pacientes", new { idUsuario = "usr-3", planoSaude = "Amil", endereco = "Rua B, 10" }, token);
 
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
         var json = await ReadJsonAsync(response);
@@ -181,7 +236,8 @@ public class UsuarioApiTests : ApiTestBase
     [Fact]
     public async Task Put_Paciente_Inexistente_Retorna404()
     {
-        var response = await PutJsonAsync("/api/pacientes/nao-existe", new { planoSaude = "X", endereco = "Y" });
+        var token = await AdminToken();
+        var response = await PutJsonAsync("/api/pacientes/nao-existe", new { planoSaude = "X", endereco = "Y" }, token);
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

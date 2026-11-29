@@ -13,6 +13,12 @@ const MedCloud = (function () {
     let apiCacheAt = 0;
 
     function apiRequest(path, options = {}) {
+        // Ambiente sem XMLHttpRequest (ex.: testes Node) ou back-end offline:
+        // trata como indisponibilidade de rede e o modo demonstração local assume.
+        if (typeof XMLHttpRequest === 'undefined') {
+            return { ok: false, networkError: true, error: 'XMLHttpRequest indisponível neste ambiente' };
+        }
+
         const xhr = new XMLHttpRequest();
         xhr.open(options.method || 'GET', API_BASE + path, false);
         xhr.setRequestHeader('Accept', 'application/json');
@@ -283,6 +289,8 @@ const MedCloud = (function () {
         ],
         // Password reset tokens
         resetTokens: [],
+        // E-mail confirmation tokens (modo demonstração offline)
+        tokensConfirmacao: [],
         // Email notification log
         emailLog: [],
         // Current logged in user
@@ -352,12 +360,24 @@ const MedCloud = (function () {
                 const api = syncApiData(true);
                 const medico = api?.medicos.find(m => m.id === logged.idUsuario);
                 const paciente = api?.pacientes.find(p => p.id === logged.idUsuario);
-                const tipo = paciente ? 'paciente' : medico ? 'medico' : 'admin';
+                const tipo = logged.perfil || (paciente ? 'paciente' : medico ? 'medico' : 'admin');
                 const user = { id: logged.idUsuario, idUsuario: logged.idUsuario, nome: logged.nome, email: logged.email, tipo };
                 const data = load();
                 data.currentUser = user;
                 save(data);
                 return { success: true, user };
+            }
+
+            // Back-end disponível é a fonte de verdade: erros de negócio não
+            // caem no modo demonstração (evita bypass de e-mail não confirmado).
+            if (!response.networkError && response.status) {
+                if (response.status === 403 && response.body?.code === 'EMAIL_NAO_CONFIRMADO') {
+                    return { success: false, code: 'EMAIL_NAO_CONFIRMADO', error: response.body.error || 'Confirme seu e-mail antes de entrar.' };
+                }
+                if (response.status === 401) {
+                    return { success: false, error: response.body?.error || 'E-mail ou senha inválidos' };
+                }
+                return { success: false, error: response.body?.error || 'Não foi possível entrar. Tente novamente.' };
             }
 
             // Fallback para o modo demonstração antigo se o back-end estiver offline.
@@ -366,8 +386,15 @@ const MedCloud = (function () {
             let tipo = 'admin';
             if (!user) { user = data.medicos.find(m => m.email === email && m.senha === senha); tipo = 'medico'; }
             if (!user) { user = data.pacientes.find(p => p.email === email && p.senha === senha); tipo = 'paciente'; }
-            if (user) { data.currentUser = { ...user, tipo }; save(data); return { success: true, user: data.currentUser }; }
-            return { success: false, error: response.status === 401 ? 'E-mail ou senha inválidos' : 'Não foi possível conectar ao servidor.' };
+            if (user) {
+                if (user.emailConfirmado === false) {
+                    return { success: false, code: 'EMAIL_NAO_CONFIRMADO', error: 'Confirme seu e-mail antes de entrar. Enviamos um link de confirmação para o seu e-mail.' };
+                }
+                data.currentUser = { ...user, tipo };
+                save(data);
+                return { success: true, user: data.currentUser };
+            }
+            return { success: false, error: 'E-mail ou senha inválidos' };
         },
 
         logout() {
@@ -558,19 +585,68 @@ const MedCloud = (function () {
             }
 
             if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
-            return { success: false, error: 'Não foi possível agendar a consulta.' };
+
+            // ── Fallback local (demonstração offline) ──
+            const dataLoad = load();
+            const conflito = dataLoad.consultas.some(c =>
+                c.medicoId === medicoId &&
+                c.data === data &&
+                c.hora === hora &&
+                c.status !== 'cancelada'
+            );
+            if (conflito) {
+                return { success: false, error: 'Já existe uma consulta agendada neste horário.' };
+            }
+
+            const nova = {
+                id: gerarId('cons'),
+                pacienteId,
+                medicoId,
+                data,
+                hora,
+                status: 'pendente',
+                observacoes,
+                criadaEm: new Date().toISOString(),
+            };
+            dataLoad.consultas.push(nova);
+            save(dataLoad);
+            this.agendarNotificacoes(nova);
+
+            return { success: true, consulta: nova };
         },
 
         cancelarConsulta(consultaId) {
             const response = apiRequest(`/consultas/${encodeURIComponent(consultaId)}/cancelar`, { method: 'POST' });
             if (response.ok) { invalidateApiCache(); return { success: true }; }
-            return { success: false, error: response.body?.error || 'Não foi possível cancelar a consulta.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const cons = data.consultas.find(c => c.id === consultaId);
+            if (!cons) return { success: false, error: 'Consulta não encontrada.' };
+            if (cons.status === 'concluida') {
+                return { success: false, error: 'Não é possível cancelar uma consulta já concluída.' };
+            }
+            cons.status = 'cancelada';
+            save(data);
+            return { success: true };
         },
 
         concluirConsulta(consultaId) {
             const response = apiRequest(`/consultas/${encodeURIComponent(consultaId)}/concluir`, { method: 'POST' });
             if (response.ok) { invalidateApiCache(); return { success: true }; }
-            return { success: false, error: response.body?.error || 'Não foi possível concluir a consulta.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const cons = data.consultas.find(c => c.id === consultaId);
+            if (!cons) return { success: false, error: 'Consulta não encontrada.' };
+            if (cons.status === 'cancelada') {
+                return { success: false, error: 'Não é possível concluir uma consulta cancelada.' };
+            }
+            cons.status = 'concluida';
+            save(data);
+            return { success: true };
         },
 
         reagendarConsulta(consultaId, novaData, novaHora) {
@@ -578,7 +654,40 @@ const MedCloud = (function () {
                 method: 'POST', body: { dataHora: `${novaData}T${novaHora}:00` }
             });
             if (response.ok) { invalidateApiCache(); return { success: true }; }
-            return { success: false, error: response.body?.error || 'Não foi possível reagendar a consulta.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const cons = data.consultas.find(c => c.id === consultaId);
+            if (!cons) return { success: false, error: 'Consulta não encontrada.' };
+            if (cons.status === 'concluida') {
+                return { success: false, error: 'Não é possível reagendar uma consulta já concluída.' };
+            }
+            if (cons.status === 'cancelada') {
+                return { success: false, error: 'Não é possível reagendar uma consulta cancelada.' };
+            }
+
+            const hoje = new Date().toISOString().split('T')[0];
+            if (!novaData || novaData < hoje) {
+                return { success: false, error: 'A nova data deve ser hoje ou uma data futura.' };
+            }
+
+            const conflito = data.consultas.some(c =>
+                c.id !== consultaId &&
+                c.medicoId === cons.medicoId &&
+                c.data === novaData &&
+                c.hora === novaHora &&
+                c.status !== 'cancelada'
+            );
+            if (conflito) {
+                return { success: false, error: 'Já existe uma consulta neste horário.' };
+            }
+
+            cons.data = novaData;
+            cons.hora = novaHora;
+            cons.status = 'reagendada';
+            save(data);
+            return { success: true };
         },
 
         // ── Stats ──
@@ -628,41 +737,100 @@ const MedCloud = (function () {
         // ── Admin: User Management ──
         criarMedico(dados) {
             const response = apiRequest('/auth/register-medico', { method: 'POST', body: {
-                nome: dados.nome, email: dados.email, senha: dados.senha || '123', cpf: dados.cpf || '', telefone: dados.telefone || '',
-                dataNascimento: dados.dataNascimento || null, crm: dados.crm, especialidade: dados.especialidade
+                nome: dados.nome, email: dados.email, senha: dados.senha || '123', confirmarSenha: dados.confirmarSenha || dados.senha || '123',
+                cpf: dados.cpf || '', telefone: dados.telefone || '',
+                dataNascimento: dados.dataNascimento || null, crm: dados.crm, especialidade: dados.especialidade,
+                consentimentoLgpd: dados.consentimentoLgpd !== false
             }});
             if (response.ok) { invalidateApiCache(); return { success: true, user: response.body }; }
-            return { success: false, error: response.body?.error || 'Não foi possível cadastrar o médico.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            if (data.medicos.some(m => m.email === dados.email)) return { success: false, error: 'E-mail já cadastrado.' };
+            const novo = {
+                id: gerarId('med'),
+                nome: dados.nome,
+                email: dados.email,
+                senha: dados.senha || '123',
+                crm: dados.crm,
+                especialidade: dados.especialidade,
+                telefone: dados.telefone || '',
+                foto: '',
+                emailConfirmado: false,
+            };
+            data.medicos.push(novo);
+            save(data);
+            return { success: true, user: novo };
         },
 
         criarPaciente(dados) {
             const response = apiRequest('/auth/register-paciente', { method: 'POST', body: {
-                nome: dados.nome, email: dados.email, senha: dados.senha || '123', cpf: dados.cpf, telefone: dados.telefone || '',
-                dataNascimento: dados.dataNascimento || null, planoSaude: dados.planoSaude || '', endereco: dados.endereco || ''
+                nome: dados.nome, email: dados.email, senha: dados.senha || '123', confirmarSenha: dados.confirmarSenha || dados.senha || '123',
+                cpf: dados.cpf, telefone: dados.telefone || '',
+                dataNascimento: dados.dataNascimento || null, planoSaude: dados.planoSaude || '', endereco: dados.endereco || '',
+                consentimentoLgpd: dados.consentimentoLgpd !== false
             }});
             if (response.ok) { invalidateApiCache(); return { success: true, user: response.body }; }
-            return { success: false, error: response.body?.error || 'Não foi possível cadastrar o paciente.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            if (data.pacientes.some(p => p.email === dados.email)) return { success: false, error: 'E-mail já cadastrado.' };
+            const novo = {
+                id: gerarId('pac'),
+                nome: dados.nome,
+                email: dados.email,
+                senha: dados.senha || '123',
+                cpf: dados.cpf,
+                telefone: dados.telefone || '',
+                foto: '',
+                emailConfirmado: false,
+            };
+            data.pacientes.push(novo);
+            save(data);
+            return { success: true, user: novo };
         },
 
         criarSecretaria(dados) {
             const response = apiRequest('/auth/register-secretaria', { method: 'POST', body: {
-                nome: dados.nome, email: dados.email, senha: dados.senha || '123', cpf: dados.cpf, telefone: dados.telefone || '',
-                dataNascimento: dados.dataNascimento || null, turnoTrabalho: dados.turnoTrabalho || ''
+                nome: dados.nome, email: dados.email, senha: dados.senha || '123', confirmarSenha: dados.confirmarSenha || dados.senha || '123',
+                cpf: dados.cpf, telefone: dados.telefone || '',
+                dataNascimento: dados.dataNascimento || null, turnoTrabalho: dados.turnoTrabalho || '',
+                consentimentoLgpd: dados.consentimentoLgpd !== false
             }});
             if (response.ok) { invalidateApiCache(); return { success: true, user: response.body }; }
-            return { success: false, error: response.body?.error || 'Não foi possível cadastrar a secretaria.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            return { success: false, error: 'Não foi possível cadastrar a secretaria (modo offline não suporta este perfil).' };
         },
 
         desativarMedico(id) {
             const response = apiRequest(`/medicos/${encodeURIComponent(id)}`, { method: 'DELETE' });
             if (response.ok) { invalidateApiCache(); return { success: true }; }
-            return { success: false, error: response.body?.error || 'Não foi possível desativar o médico.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const idx = data.medicos.findIndex(m => m.id === id);
+            if (idx === -1) return { success: false, error: 'Médico não encontrado.' };
+            data.medicos[idx].ativo = false;
+            save(data);
+            return { success: true };
         },
 
         desativarPaciente(id) {
             const response = apiRequest(`/pacientes/${encodeURIComponent(id)}`, { method: 'DELETE' });
             if (response.ok) { invalidateApiCache(); return { success: true }; }
-            return { success: false, error: response.body?.error || 'Não foi possível desativar o paciente.' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const idx = data.pacientes.findIndex(p => p.id === id);
+            if (idx === -1) return { success: false, error: 'Paciente não encontrado.' };
+            data.pacientes[idx].ativo = false;
+            save(data);
+            return { success: true };
         },
 
         // ── Chart Data ──
@@ -702,8 +870,19 @@ const MedCloud = (function () {
             };
         },
 
-        // ── Password Reset ──
+        // ── Redefinição de senha (Aula 14) — API-first com fallback local ──
         solicitarResetSenha(email) {
+            const response = apiRequest('/auth/esqueci-senha', { method: 'POST', body: { email } });
+            if (response.ok && response.body) {
+                return {
+                    success: true,
+                    message: response.body.message || 'Se o e-mail existir no sistema, você receberá um link para redefinir sua senha.',
+                    _devToken: response.body._devToken,
+                };
+            }
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local (demonstração offline) ──
             const data = load();
             const user = data.medicos.find(m => m.email === email) || data.pacientes.find(p => p.email === email);
 
@@ -760,6 +939,13 @@ const MedCloud = (function () {
         },
 
         validarToken(token) {
+            const response = apiRequest(`/auth/validar-token-reset?token=${encodeURIComponent(token)}`);
+            if (response.ok && response.body) {
+                return { success: true, email: response.body.emailMascarado || '' };
+            }
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
             const data = load();
             const entry = data.resetTokens.find(t => t.token === token && !t.usado);
             if (!entry) return { success: false, error: 'Token inválido ou expirado.' };
@@ -769,15 +955,24 @@ const MedCloud = (function () {
             return { success: true, email: entry.email };
         },
 
-        redefinirSenha(token, novaSenha) {
+        redefinirSenha(token, novaSenha, confirmarSenha = novaSenha) {
             if (!token) return { success: false, error: 'Token de redefinição não fornecido.' };
-            if (!novaSenha || novaSenha.length < 3) {
-                return { success: false, error: 'A senha deve ter pelo menos 3 caracteres.' };
+
+            const response = apiRequest('/auth/redefinir-senha', { method: 'POST', body: { token, novaSenha, confirmarSenha } });
+            if (response.ok && response.body) return { success: true, message: response.body.message || 'Senha redefinida com sucesso!' };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local (demonstração offline) ──
+            if (!novaSenha || novaSenha.length < 8) {
+                return { success: false, error: 'A senha deve ter pelo menos 8 caracteres.' };
+            }
+            if (novaSenha !== confirmarSenha) {
+                return { success: false, error: 'As senhas não conferem.' };
             }
 
             const data = load();
             const entry = data.resetTokens.find(t => t.token === token && !t.usado);
-            if (!entry) return { success: false, error: 'Token inválido.' };
+            if (!entry) return { success: false, error: 'Token inválido ou já utilizado.' };
             if (new Date(entry.expires) < new Date()) {
                 return { success: false, error: 'Token expirado. Solicite um novo.' };
             }
@@ -800,6 +995,78 @@ const MedCloud = (function () {
             entry.usado = true;
             save(data);
             return { success: true, message: 'Senha redefinida com sucesso!' };
+        },
+
+        // ── Cadastro e confirmação de e-mail (Aula 13) ──
+        registrarPaciente(dados) {
+            return this.criarPaciente(dados);
+        },
+
+        registrarMedico(dados) {
+            return this.criarMedico(dados);
+        },
+
+        registrarSecretaria(dados) {
+            return this.criarSecretaria(dados);
+        },
+
+        confirmarEmail(token) {
+            const response = apiRequest('/auth/confirmar-email', { method: 'POST', body: { token } });
+            if (response.ok && response.body) return { success: true, message: response.body.message };
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const entry = (data.tokensConfirmacao || []).find(t => t.token === token && !t.usado);
+            if (!entry) return { success: false, error: 'Link de confirmação inválido ou já utilizado.' };
+            if (new Date(entry.expires) < new Date()) {
+                return { success: false, error: 'Link de confirmação expirado. Solicite um novo link.' };
+            }
+
+            let atualizado = false;
+            ['medicos', 'pacientes'].forEach(chave => {
+                const idx = data[chave].findIndex(u => u.email === entry.email);
+                if (idx !== -1) {
+                    data[chave][idx].emailConfirmado = true;
+                    atualizado = true;
+                }
+            });
+            if (!atualizado) return { success: false, error: 'Usuário não encontrado.' };
+
+            entry.usado = true;
+            save(data);
+            return { success: true, message: 'E-mail confirmado com sucesso! Você já pode fazer login.' };
+        },
+
+        reenviarConfirmacao(email) {
+            const response = apiRequest('/auth/reenviar-confirmacao', { method: 'POST', body: { email } });
+            if (response.ok && response.body) {
+                return {
+                    success: true,
+                    message: response.body.message || 'Se o e-mail existir no sistema, você receberá um novo link de confirmação.',
+                    _devToken: response.body._devToken,
+                };
+            }
+            if (!response.networkError && response.body?.error) return { success: false, error: response.body.error };
+
+            // ── Fallback local ──
+            const data = load();
+            const user = data.medicos.find(m => m.email === email) || data.pacientes.find(p => p.email === email);
+            if (!user || user.emailConfirmado) {
+                return { success: true, message: 'Se o e-mail existir no sistema e ainda não tiver sido confirmado, você receberá um novo link de confirmação.' };
+            }
+
+            const token = Math.random().toString(36).substring(2, 15) + Date.now().toString(36) + Math.random().toString(36).substring(2, 8);
+            const expires = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(); // 24 horas
+            (data.tokensConfirmacao || (data.tokensConfirmacao = [])).push({ email, token, expires, usado: false, criadoEm: new Date().toISOString() });
+            save(data);
+
+            console.log(`[EMAIL] Token de confirmação para ${email}: ${token}`);
+            return {
+                success: true,
+                message: 'Enviamos um novo link de confirmação. Verifique seu e-mail.',
+                _devToken: token,
+            };
         },
 
         // ── Email Notifications ──

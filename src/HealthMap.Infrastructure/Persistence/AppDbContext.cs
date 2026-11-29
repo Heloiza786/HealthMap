@@ -24,6 +24,11 @@ public class AppDbContext : DbContext
     public DbSet<Agendamento> Agendamentos => Set<Agendamento>();
     public DbSet<Feedback> Feedbacks => Set<Feedback>();
     public DbSet<ConfirmacaoMensagem> ConfirmacoesMensagem => Set<ConfirmacaoMensagem>();
+    public DbSet<Administrador> Administradores => Set<Administrador>();
+    public DbSet<Sessao> Sessoes => Set<Sessao>();
+    public DbSet<TokenConta> TokensConta => Set<TokenConta>();
+    public DbSet<RegistroAuditoria> RegistrosAuditoria => Set<RegistroAuditoria>();
+    public DbSet<MensagemEnviada> MensagensEnviadas => Set<MensagemEnviada>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -38,6 +43,72 @@ public class AppDbContext : DbContext
             e.Property(u => u.Telefone).HasMaxLength(30);
             e.HasIndex(u => u.Email).IsUnique();
             e.HasIndex(u => u.Cpf).IsUnique();
+        });
+
+        // ── Administrador ──
+        modelBuilder.Entity<Administrador>(e =>
+        {
+            e.HasKey(a => a.IdUsuario);
+            e.HasOne<Usuario>()
+                .WithOne()
+                .HasForeignKey<Administrador>(a => a.IdUsuario)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // ── Sessão de autenticação (apenas hash do token) ──
+        modelBuilder.Entity<Sessao>(e =>
+        {
+            e.HasKey(s => s.IdSessao);
+            e.Property(s => s.IdUsuario).HasMaxLength(50).IsRequired();
+            e.Property(s => s.TokenHash).HasMaxLength(200).IsRequired();
+            e.HasIndex(s => s.TokenHash).IsUnique();
+            e.HasIndex(s => s.IdUsuario);
+            e.HasOne<Usuario>()
+                .WithMany()
+                .HasForeignKey(s => s.IdUsuario)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // ── Token de conta (confirmação de e-mail / reset de senha) ──
+        modelBuilder.Entity<TokenConta>(e =>
+        {
+            e.HasKey(t => t.IdToken);
+            e.Property(t => t.IdUsuario).HasMaxLength(50).IsRequired();
+            e.Property(t => t.Tipo).HasMaxLength(30).IsRequired();
+            e.Property(t => t.TokenHash).HasMaxLength(200).IsRequired();
+            e.HasIndex(t => t.TokenHash).IsUnique();
+            e.HasIndex(t => new { t.IdUsuario, t.Tipo });
+            e.HasOne<Usuario>()
+                .WithMany()
+                .HasForeignKey(t => t.IdUsuario)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        // ── Auditoria de acessos ──
+        modelBuilder.Entity<RegistroAuditoria>(e =>
+        {
+            e.HasKey(r => r.IdAuditoria);
+            e.Property(r => r.IdUsuario).HasMaxLength(50);
+            e.Property(r => r.TipoUsuario).HasMaxLength(20);
+            e.Property(r => r.Acao).HasMaxLength(100).IsRequired();
+            e.Property(r => r.Recurso).HasMaxLength(100).IsRequired();
+            e.Property(r => r.IdRecurso).HasMaxLength(50);
+            e.Property(r => r.Resultado).HasMaxLength(20).IsRequired();
+            e.Property(r => r.Motivo).HasMaxLength(500);
+            e.Property(r => r.IpOrigem).HasMaxLength(45);
+            e.HasIndex(r => r.DataHora);
+            e.HasIndex(r => r.IdUsuario);
+        });
+
+        // ── Log de mensagens enviadas (e-mails transacionais) ──
+        modelBuilder.Entity<MensagemEnviada>(e =>
+        {
+            e.HasKey(m => m.IdMensagem);
+            e.Property(m => m.Destinatario).HasMaxLength(200).IsRequired();
+            e.Property(m => m.Tipo).HasMaxLength(40).IsRequired();
+            e.Property(m => m.Assunto).HasMaxLength(200);
+            e.Property(m => m.Status).HasMaxLength(20).IsRequired();
+            e.Property(m => m.Erro).HasMaxLength(500);
         });
 
         // ── Perfis (FK compartilhando id_usuario) ──

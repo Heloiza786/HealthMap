@@ -52,14 +52,16 @@ O sistema atende a três perfis de usuário, cada um com funcionalidades e telas
 
 ## ✨ Funcionalidades
 
-- **Autenticação e controle de acesso** — login com perfis distintos e redirecionamento para o painel correto.
-- **Cadastro de usuários** — médicos, pacientes e secretários.
+- **Autenticação e controle de acesso** — login com perfis distintos, sessão validada no backend e redirecionamento para o painel correto.
+- **Controle de acesso por médico (Aula 11)** — cada médico acessa somente as consultas e os prontuários dos pacientes com vínculo de atendimento; tentativas negadas são registradas em auditoria.
+- **Cadastro de usuários** — médicos, pacientes e secretários, com confirmação de senha e consentimento LGPD.
+- **Confirmação de e-mail (Aula 13)** — token aleatório, temporário (24 h) e de uso único, validado no servidor; login bloqueado até a confirmação.
+- **Redefinição de senha por e-mail (Aula 14)** — token aleatório, temporário (1 h) e de uso único; invalidação após o uso e revogação de sessões; mensagens anti-enumeração.
 - **Agendamento de consultas** — com validação de conflito de horário por médico.
 - **Reagendamento e cancelamento** de consultas.
 - **Painéis (dashboards)** por perfil, com visão de calendário e estatísticas.
-- **Gestão administrativa** — usuários, médicos, pacientes e consultas.
-- **Relatórios e estatísticas** do sistema.
-- **Recuperação de senha** com token (anti-enumeração de contas).
+- **Gestão administrativa** — usuários, médicos, pacientes, consultas e auditoria.
+- **LGPD (Aula 12)** — aviso de privacidade, consentimento registrado, exportação e anonimização dos dados do titular (`/api/lgpd/*`), retenção de auditoria configurável.
 - **Notificações por e-mail** — agendamento automático de envio com múltiplos provedores (EmailJS, SMTP, SendGrid, Mailgun, Resend).
 - **Modo escuro** e design responsivo.
 
@@ -146,13 +148,14 @@ O servidor escuta na porta `3000` por padrão (configurável via variável `BACK
 
 ### 4. Testes
 
-O repositório inclui três suítes de testes:
+O repositório inclui três suítes de testes, cobrindo também os fluxos de
+segurança das Aulas 11, 13, 14 e 15:
 
-| Suíte | Caminho | Comando |
-|-------|---------|---------|
-| Testes unitários (Domain) | `tests/HealthMap.Domain.Tests` | `dotnet test tests/HealthMap.Domain.Tests` |
-| Testes de integração (API) | `tests/HealthMap.Api.Tests` | `dotnet test tests/HealthMap.Api.Tests` |
-| Testes do frontend (node:test) | `tests/HealthMap.Frontend.Tests` | `cd tests/HealthMap.Frontend.Tests && npm test` |
+| Suíte | Caminho | Comando | Cobre |
+|-------|---------|---------|-------|
+| Testes unitários (Domain) | `tests/HealthMap.Domain.Tests` | `dotnet test tests/HealthMap.Domain.Tests` | Regras de conta, tokens, controle de acesso por perfil |
+| Testes de integração (API) | `tests/HealthMap.Api.Tests` | `dotnet test tests/HealthMap.Api.Tests` | Autenticação, isolamento entre médicos, prontuários, auditoria, cadastro, confirmação de e-mail, redefinição de senha |
+| Testes do frontend (node:test) | `tests/HealthMap.Frontend.Tests` | `cd tests/HealthMap.Frontend.Tests && npm test` | Camada `MedCloud` em modo offline e integrada (mock do XHR) |
 
 Para executar todos os testes .NET de uma vez:
 
@@ -160,7 +163,10 @@ Para executar todos os testes .NET de uma vez:
 dotnet test HealthMap.sln
 ```
 
-Os testes de integração usam um banco SQLite temporário e isolado — o arquivo `src/HealthMap.Api/healthmap.db` nunca é modificado durante os testes.
+Os testes de integração usam um banco SQLite temporário e isolado — o arquivo
+`src/HealthMap.Api/healthmap.db` nunca é modificado durante os testes. Os
+projetos de teste usam `RollForward=LatestMajor`, permitindo executá-los em
+máquinas com runtime .NET mais recente que o `net9.0`.
 
 ---
 
@@ -200,7 +206,72 @@ ConnectionStrings__HealthMap="Data Source=caminho/para/outro.db" dotnet run --pr
 
 ---
 
+## 🔐 Segurança, Controle de Acesso e LGPD (Aulas 11–14)
+
+### Autenticação e sessões
+
+- `POST /api/auth/login` valida as credenciais (hash PBKDF2) e cria uma **sessão**
+  com token aleatório de 256 bits — apenas o hash SHA-256 é persistido.
+- Demais endpoints exigem o header `Authorization: Bearer <token>`; tokens
+  inválidos/expirados recebem **401** e a tentativa é auditada.
+- `POST /api/auth/logout` revoga a sessão; a redefinição de senha revoga todas.
+
+### Controle de acesso por médico
+
+| Recurso | Médico | Paciente | Secretária | Admin |
+|---------|--------|----------|------------|-------|
+| `GET /api/consultas` | apenas as próprias | apenas as suas | todas | todas |
+| `GET /api/consultas/{id}` | apenas se responsável | apenas se for o paciente | sim | sim |
+| cancelar/concluir/reagendar | apenas se responsável | não | não | sim |
+| `GET /api/pacientes` | apenas pacientes com vínculo de atendimento | apenas o próprio | todas | todos |
+| `GET /api/pacientes/{id}` e `/{id}/historico` (prontuário) | apenas com vínculo de atendimento | apenas o próprio | sim | sim |
+| `GET /api/auditoria` | apenas os próprios registros | não | não | todos |
+
+Tentativas **negadas** retornam `403` e são gravadas em `RegistrosAuditoria`
+(usuário, perfil, ação, recurso, motivo, IP e horário).
+
+### Fluxos de conta
+
+- **Cadastro** (`POST /api/auth/register-paciente|medico|secretaria`): valida
+  formato/unicidade do e-mail, exige confirmação de senha (mínimo 8 caracteres)
+  e consentimento LGPD; gera token de confirmação de e-mail (24 h, uso único).
+- **Confirmação de e-mail**: `POST /api/auth/confirmar-email` e
+  `POST /api/auth/reenviar-confirmacao` (intervalo mínimo de 60 s). O login é
+  bloqueado (`403 EMAIL_NAO_CONFIRMADO`) até a confirmação.
+- **Redefinição de senha**: `POST /api/auth/esqueci-senha` (anti-enumeração),
+  `GET /api/auth/validar-token-reset` e `POST /api/auth/redefinir-senha`
+  (token de 1 h, uso único; revoga sessões após o uso).
+
+Em desenvolvimento (`Email:DevMode=true`), as respostas incluem `_devToken`
+para validar os fluxos sem servidor de e-mail real.
+
+### LGPD
+
+- Aviso de privacidade: `pages/Privacidade/Privacidade.html` (link no login e
+  nos cadastros, com consentimento obrigatório registrado em `ConsentimentoLgpdEm`).
+- Direitos do titular: `GET /api/lgpd/exportar` (portabilidade/acesso) e
+  `POST /api/lgpd/anonimizar` (eliminação/anonimização + revogação de sessões).
+- Retenção de auditoria: 180 dias por padrão (`Privacidade:RetencaoAuditoriaDias`),
+  com descarte automático na inicialização.
+- Documentação completa em [`docs/lgpd/`](docs/lgpd/): mapeamento de dados,
+  avaliação de riscos, política de privacidade, retenção/descarte e checklist.
+
+---
+
 ## 🔑 Credenciais de Demonstração
+
+**Backend .NET (banco SQL):**
+
+| Perfil | E-mail | Senha |
+|--------|--------|-------|
+| Administrador | `admin@healthmap.com` | `admin123` |
+| Médico 1 | `medico@gmail.com` | `123` |
+| Médico 2 | `ana.costa@healthmap.com` | `123` |
+| Paciente 1 | `paciente@gmail.com` | `123` |
+| Paciente 2 | `joao.santos@healthmap.com` | `123` |
+| Secretária | `secretaria@gmail.com` | `123` |
+
+**Frontend SPA (modo demonstração offline — fallback quando a API não está disponível):**
 
 | Perfil | E-mail | Senha |
 |--------|--------|-------|
@@ -301,6 +372,15 @@ Provedores suportados:
 
 ## ⚠️ Observações
 
-- No banco SQL, as senhas são armazenadas como hash (**PBKDF2**) — diferentemente do frontend legado (SPA), que ainda usa texto puro por ser apenas demonstração.
+- No backend, as senhas são armazenadas como hash (**PBKDF2/SHA-256**) e os
+  tokens de sessão/confirmação/redefinição são armazenados apenas como hash.
+- O frontend SPA integra-se à API .NET quando ela está disponível; sem a API,
+  entra em modo demonstração offline (localStorage, senhas em texto puro —
+  apenas para fins didáticos). Nesse modo, cadastro/confirmação/redefinição
+  são simulados localmente com as mesmas validações.
+- Em desenvolvimento, `Email:DevMode=true` faz as respostas de confirmação de
+  e-mail/redefinição incluírem `_devToken` para validar os fluxos sem SMTP.
 - O worker de notificações executa uma checagem a cada 60 segundos.
 - Os dados das consultas de demonstração usam datas relativas à data atual, mantendo-as sempre "frescas".
+- A documentação LGPD está em [`docs/lgpd/`](docs/lgpd/); o cronograma das
+  Aulas 10–15 e o estado de cada entrega estão em [`plans/cronograma.md`](plans/cronograma.md).

@@ -1,4 +1,3 @@
-using HealthMap.Domain.Entities;
 using HealthMap.Domain.Interfaces;
 using HealthMap.Domain.Services;
 using HealthMap.Api.Dtos;
@@ -13,45 +12,167 @@ public static class AuthEndpoints
         var group = app.MapGroup("/api/auth");
         group.AddEndpointFilter<ValidationEndpointFilter>();
 
-        group.MapPost("/login", (LoginRequest req, AuthService auth) =>
+        // ── Login (sessão real, validada no backend) ──
+        group.MapPost("/login", (LoginRequest req, AuthService auth, SessaoService sessoes,
+            ControleAcessoService acesso, AuditoriaService auditoria, HttpContext http) =>
         {
+            var ip = http.Connection.RemoteIpAddress?.ToString();
             var usuario = auth.Autenticar(req.Email, req.Senha);
-            if (usuario is null) return Results.Unauthorized();
-            var token = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes($"{usuario.IdUsuario}:{DateTime.UtcNow.Ticks}"));
-            return Results.Ok(new LoginResponse(token, usuario.IdUsuario, usuario.Nome, usuario.Email));
+            if (usuario is null)
+            {
+                auditoria.RegistrarNegado(null, null, "login", "auth", null, "Credenciais inválidas", ip);
+                return Results.Json(new { error = "E-mail ou senha inválidos." }, statusCode: StatusCodes.Status401Unauthorized);
+            }
+
+            var tipo = acesso.TipoDoUsuario(usuario);
+            if (!usuario.EmailConfirmado)
+            {
+                auditoria.RegistrarNegado(usuario, tipo, "login", "auth", usuario.IdUsuario,
+                    "E-mail ainda não confirmado", ip);
+                return Results.Json(new
+                {
+                    error = "Confirme seu e-mail antes de entrar. Enviamos um link de confirmação para o seu e-mail.",
+                    code = "EMAIL_NAO_CONFIRMADO",
+                }, statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var (sucesso, token, _, erro) = sessoes.CriarSessao(usuario.IdUsuario);
+            if (!sucesso)
+                return Results.Json(new { error = erro }, statusCode: StatusCodes.Status401Unauthorized);
+
+            auditoria.RegistrarPermitido(usuario, tipo, "login", "auth", usuario.IdUsuario, "Login realizado com sucesso", ip);
+            return Results.Ok(new LoginResponse(token!, usuario.IdUsuario, usuario.Nome, usuario.Email, tipo, usuario.EmailConfirmado));
         });
 
-        group.MapPost("/register-paciente", (RegisterPacienteRequest req, IUsuarioRepository usuarios, IPacienteRepository pacientes) =>
+        // ── Logout (revoga a sessão atual) ──
+        group.MapPost("/logout", (HttpContext http, SessaoService sessoes) =>
         {
-            if (usuarios.GetByEmail(req.Email) is not null) return Results.Conflict(new { error = "E-mail já cadastrado." });
-            if (usuarios.GetByCpf(req.Cpf) is not null) return Results.Conflict(new { error = "CPF já cadastrado." });
-            var id = Guid.NewGuid().ToString();
-            usuarios.Add(new Usuario { IdUsuario = id, Nome = req.Nome.Trim(), Email = req.Email.Trim(), Cpf = req.Cpf.Trim(), Telefone = req.Telefone.Trim(), DataNascimento = req.DataNascimento, SenhaHash = PasswordHasher.Hash(req.Senha) });
-            var paciente = pacientes.Add(new Paciente { IdUsuario = id, PlanoSaude = req.PlanoSaude?.Trim() ?? string.Empty, Endereco = req.Endereco?.Trim() ?? string.Empty });
-            return Results.Created($"/api/pacientes/{id}", new { usuarioId = id, paciente });
+            var authorization = http.Request.Headers.Authorization.ToString();
+            if (authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+                sessoes.Revogar(authorization["Bearer ".Length..].Trim());
+
+            return Results.NoContent();
         });
 
-        group.MapPost("/register-medico", (RegisterMedicoRequest req, IUsuarioRepository usuarios, IMedicoRepository medicos, IEspecialidadeRepository especialidades) =>
+        // ── Cadastros (Aula 13: confirmação de senha + token de confirmação de e-mail) ──
+        group.MapPost("/register-paciente", async (RegisterPacienteRequest req, ContaService contas, IConfiguration config) =>
         {
-            if (usuarios.GetByEmail(req.Email) is not null) return Results.Conflict(new { error = "E-mail já cadastrado." });
-            if (usuarios.GetByCpf(req.Cpf) is not null) return Results.Conflict(new { error = "CPF já cadastrado." });
-            if (medicos.GetByCrm(req.Crm) is not null) return Results.Conflict(new { error = "CRM já cadastrado." });
-            var especialidade = especialidades.GetByNome(req.Especialidade.Trim());
-            if (especialidade is null) especialidade = especialidades.Add(new Especialidade { Nome = req.Especialidade.Trim() });
-            var id = Guid.NewGuid().ToString();
-            usuarios.Add(new Usuario { IdUsuario = id, Nome = req.Nome.Trim(), Email = req.Email.Trim(), Cpf = req.Cpf.Trim(), Telefone = req.Telefone.Trim(), DataNascimento = req.DataNascimento, SenhaHash = PasswordHasher.Hash(req.Senha) });
-            var medico = medicos.Add(new Medico { IdUsuario = id, IdEspecialidade = especialidade.IdEspecialidade, Crm = req.Crm.Trim() });
-            return Results.Created($"/api/medicos/{id}", new { usuarioId = id, medico });
+            var resultado = await contas.RegistrarPacienteAsync(new DadosRegistroPaciente(
+                req.Nome, req.Email, req.Senha, req.ConfirmarSenha, req.Cpf,
+                req.Telefone ?? string.Empty, req.DataNascimento, req.PlanoSaude ?? string.Empty,
+                req.Endereco ?? string.Empty, req.ConsentimentoLgpd));
+
+            if (!resultado.Sucesso)
+                return Results.BadRequest(new { error = resultado.Erro });
+
+            return Results.Created($"/api/pacientes/{resultado.Usuario!.IdUsuario}", new
+            {
+                usuarioId = resultado.Usuario.IdUsuario,
+                emailConfirmado = false,
+                message = "Cadastro realizado! Enviamos um link de confirmação para o seu e-mail.",
+                _devToken = DevToken(config, resultado.TokenConfirmacao),
+            });
         });
 
-        group.MapPost("/register-secretaria", (RegisterSecretariaRequest req, IUsuarioRepository usuarios, ISecretariaRepository secretarias) =>
+        group.MapPost("/register-medico", async (RegisterMedicoRequest req, ContaService contas, IConfiguration config) =>
         {
-            if (usuarios.GetByEmail(req.Email) is not null) return Results.Conflict(new { error = "E-mail já cadastrado." });
-            if (usuarios.GetByCpf(req.Cpf) is not null) return Results.Conflict(new { error = "CPF já cadastrado." });
-            var id = Guid.NewGuid().ToString();
-            usuarios.Add(new Usuario { IdUsuario = id, Nome = req.Nome.Trim(), Email = req.Email.Trim(), Cpf = req.Cpf.Trim(), Telefone = req.Telefone.Trim(), DataNascimento = req.DataNascimento, SenhaHash = PasswordHasher.Hash(req.Senha) });
-            var secretaria = secretarias.Add(new Secretaria { IdUsuario = id, TurnoTrabalho = req.TurnoTrabalho?.Trim() ?? string.Empty });
-            return Results.Created($"/api/secretarias/{id}", new { usuarioId = id, secretaria });
+            var resultado = await contas.RegistrarMedicoAsync(new DadosRegistroMedico(
+                req.Nome, req.Email, req.Senha, req.ConfirmarSenha, req.Cpf,
+                req.Telefone ?? string.Empty, req.DataNascimento, req.Crm, req.Especialidade,
+                req.ConsentimentoLgpd));
+
+            if (!resultado.Sucesso)
+                return Results.BadRequest(new { error = resultado.Erro });
+
+            return Results.Created($"/api/medicos/{resultado.Usuario!.IdUsuario}", new
+            {
+                usuarioId = resultado.Usuario.IdUsuario,
+                emailConfirmado = false,
+                message = "Cadastro realizado! Enviamos um link de confirmação para o seu e-mail.",
+                _devToken = DevToken(config, resultado.TokenConfirmacao),
+            });
+        });
+
+        group.MapPost("/register-secretaria", async (RegisterSecretariaRequest req, ContaService contas, IConfiguration config) =>
+        {
+            var resultado = await contas.RegistrarSecretariaAsync(new DadosRegistroSecretaria(
+                req.Nome, req.Email, req.Senha, req.ConfirmarSenha, req.Cpf,
+                req.Telefone ?? string.Empty, req.DataNascimento, req.TurnoTrabalho ?? string.Empty,
+                req.ConsentimentoLgpd));
+
+            if (!resultado.Sucesso)
+                return Results.BadRequest(new { error = resultado.Erro });
+
+            return Results.Created($"/api/secretarias/{resultado.Usuario!.IdUsuario}", new
+            {
+                usuarioId = resultado.Usuario.IdUsuario,
+                emailConfirmado = false,
+                message = "Cadastro realizado! Enviamos um link de confirmação para o seu e-mail.",
+                _devToken = DevToken(config, resultado.TokenConfirmacao),
+            });
+        });
+
+        // ── Confirmação de e-mail (Aula 13) ──
+        group.MapPost("/confirmar-email", (ConfirmarEmailRequest req, ContaService contas) =>
+        {
+            var resultado = contas.ConfirmarEmail(req.Token);
+            return resultado.Sucesso
+                ? Results.Ok(new { success = true, message = resultado.Mensagem })
+                : Results.BadRequest(new { success = false, error = resultado.Erro });
+        });
+
+        group.MapPost("/reenviar-confirmacao", async (ReenviarConfirmacaoRequest req, ContaService contas, IConfiguration config) =>
+        {
+            var resultado = await contas.ReenviarConfirmacaoAsync(req.Email);
+            var resposta = new
+            {
+                success = true,
+                message = resultado.Enviado
+                    ? "Enviamos um novo link de confirmação. Verifique seu e-mail."
+                    : "Se o e-mail existir no sistema e ainda não tiver sido confirmado, você receberá um novo link de confirmação.",
+                _devToken = DevToken(config, resultado.Token),
+            };
+            return Results.Ok(resposta);
+        });
+
+        // ── Redefinição de senha (Aula 14) ──
+        group.MapPost("/esqueci-senha", async (EsqueciSenhaRequest req, ContaService contas, IConfiguration config) =>
+        {
+            var resultado = await contas.SolicitarResetSenhaAsync(req.Email);
+            return Results.Ok(new
+            {
+                success = true,
+                message = "Se o e-mail existir no sistema, você receberá um link para redefinir sua senha.",
+                _devToken = DevToken(config, resultado.Token),
+            });
+        });
+
+        group.MapGet("/validar-token-reset", (string token, ContaService contas) =>
+        {
+            var (sucesso, erro, emailMascarado) = contas.ValidarTokenReset(token);
+            return sucesso
+                ? Results.Ok(new { success = true, emailMascarado })
+                : Results.BadRequest(new { success = false, error = erro });
+        });
+
+        group.MapPost("/redefinir-senha", (RedefinirSenhaRequest req, ContaService contas, AuditoriaService auditoria, HttpContext http) =>
+        {
+            var resultado = contas.RedefinirSenha(req.Token, req.NovaSenha, req.ConfirmarSenha);
+            if (!resultado.Sucesso)
+                return Results.BadRequest(new { success = false, error = resultado.Erro });
+
+            auditoria.Registrar(null, null, "redefinir_senha", "auth", null,
+                permitido: true, motivo: "Senha redefinida via token de e-mail",
+                ipOrigem: http.Connection.RemoteIpAddress?.ToString());
+
+            return Results.Ok(new { success = true, message = resultado.Mensagem });
         });
     }
+
+    /// <summary>
+    /// O token de desenvolvimento só é exposto quando <c>Email:DevMode=true</c>,
+    /// permitindo validar os fluxos localmente sem servidor de e-mail real.
+    /// </summary>
+    private static string? DevToken(IConfiguration config, string? token) =>
+        config.GetValue<bool>("Email:DevMode") ? token : null;
 }

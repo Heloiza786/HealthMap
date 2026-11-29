@@ -108,8 +108,8 @@
             <form id="resetForm" onsubmit="handleResetPassword(event)" novalidate>
                 <div class="input-group">
                     <label class="input-label" for="novaSenha">Nova Senha</label>
-                    <input type="password" id="novaSenha" class="input-field" placeholder="Mínimo 3 caracteres" required
-                        minlength="3">
+                    <input type="password" id="novaSenha" class="input-field" placeholder="Mínimo 8 caracteres" required
+                        minlength="8">
                     <span class="input-error" id="novaSenhaError"></span>
                 </div>
 
@@ -187,8 +187,8 @@
 
             let hasError = false;
 
-            if (!novaSenha || novaSenha.length < 3) {
-                document.getElementById('novaSenhaError').textContent = 'A senha deve ter pelo menos 3 caracteres.';
+            if (!novaSenha || novaSenha.length < 8) {
+                document.getElementById('novaSenhaError').textContent = 'A senha deve ter pelo menos 8 caracteres.';
                 document.getElementById('novaSenha').classList.add('error');
                 hasError = true;
             }
@@ -201,7 +201,7 @@
 
             if (hasError) return;
 
-            const result = MedCloud.redefinirSenha(resetToken, novaSenha);
+            const result = MedCloud.redefinirSenha(resetToken, novaSenha, confirmarSenha);
 
             if (result.success) {
                 document.getElementById('resetForm').style.display = 'none';
